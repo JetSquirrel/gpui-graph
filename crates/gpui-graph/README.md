@@ -15,8 +15,8 @@ Force-directed network graph component for [GPUI](https://www.gpui.rs), built on
 ```toml
 [dependencies]
 gpui-graph = "0.3"
-gpui-base = "=0.11.0"
-gpui = { package = "gpui-pre", version = "=0.3.14" } # must match gpui-base
+gpui-base = "=0.12.0"
+gpui = { package = "gpui-pre", version = "=0.3.15" } # must match gpui-base
 ```
 
 ```rust
