@@ -36,9 +36,9 @@ explore a neighborhood, or `random 500` to generate a larger graph.
 ```toml
 [dependencies]
 gpui-graph = "0.4"
-gpui-base = "=0.12.0"
+gpui-base = "=0.13.0"
 # Must match the GPUI snapshot used by gpui-base.
-gpui = { package = "gpui-pre", version = "=0.3.15" }
+gpui = { package = "gpui-pre", version = "=0.3.16" }
 ```
 
 When developing inside this repository, use the workspace dependency or
