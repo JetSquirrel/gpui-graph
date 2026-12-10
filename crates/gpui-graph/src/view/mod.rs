@@ -58,6 +58,10 @@ pub enum NetworkGraphEvent {
     SelectionChanged(Selection),
     /// Double-click on a node: the usual "expand neighbors" gesture in graph explorers.
     NodeActivated(Node),
+    /// A vertex drag finished on mouse-up (the pointer actually moved).
+    /// Carries the dragged node's id; a cancelled drag emits nothing, and
+    /// dragging a collapsed group's super node emits nothing either.
+    NodeDragged(SharedString),
     /// A group was collapsed or expanded, by the user or through the API.
     GroupToggled {
         group: SharedString,
@@ -575,6 +579,20 @@ impl NetworkGraph {
             }
             None => Simulation::initialize_positions(&mut self.node_bodies, first_new),
         }
+        // Requested start positions win over the generated placement above,
+        // on both the load and anchored-merge paths. Existing nodes are
+        // untouched: `sync_back` has already carried their bodies (pin
+        // included) into `node_bodies`, and `rebuild` clones them into the
+        // visual graph, so a pinned node stays pinned across a merge.
+        for i in first_new..self.nodes.len() {
+            if let Some((x, y)) = self.nodes[i].position {
+                self.node_bodies[i].pos = Vec2::new(x, y);
+                self.node_bodies[i].vel = Vec2::default();
+            }
+            if self.nodes[i].pinned {
+                self.node_bodies[i].fixed = Some(self.node_bodies[i].pos);
+            }
+        }
 
         let mut seen: HashSet<(usize, usize, SharedString)> = self
             .edges
@@ -703,6 +721,29 @@ impl NetworkGraph {
 
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.index.get(id).map(|&i| &self.nodes[i])
+    }
+
+    /// The node's current position in world units, including nodes hidden
+    /// inside a collapsed group (their last simulated position).
+    pub fn node_position(&self, id: &str) -> Option<(f32, f32)> {
+        let &i = self.index.get(id)?;
+        let v = self.vis.node_slot[i];
+        let pos = match self.vis.vertices[v] {
+            Vertex::Node(_) => self.vis.bodies[v].pos,
+            Vertex::Group(_) => self.node_bodies[i].pos,
+        };
+        Some((pos.x, pos.y))
+    }
+
+    /// Every node's current position, sorted by id.
+    pub fn positions(&self) -> Vec<(SharedString, f32, f32)> {
+        let mut out: Vec<(SharedString, f32, f32)> = self
+            .nodes
+            .iter()
+            .filter_map(|n| self.node_position(&n.id).map(|(x, y)| (n.id.clone(), x, y)))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 
     pub fn degree(&self, id: &str) -> usize {
@@ -1387,6 +1428,12 @@ impl NetworkGraph {
                     self.set_selected(Some(key), cx);
                 } else if !(self.sticky_drag || was_pinned) {
                     self.vis.bodies[ix].fixed = None;
+                }
+                if drag.moved
+                    && let Vertex::Node(i) = self.vis.vertices[ix]
+                {
+                    let id = self.nodes[i].id.clone();
+                    cx.emit(NetworkGraphEvent::NodeDragged(id));
                 }
             }
             DragKind::Pan { .. } => {
