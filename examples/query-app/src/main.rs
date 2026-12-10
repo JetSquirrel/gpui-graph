@@ -23,10 +23,11 @@ fn main() {
             window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(820.)), cx)),
             ..Default::default()
         };
-        cx.open_window(options, |window, cx| {
+        let window = cx.open_window(options, |window, cx| {
             cx.new(|cx| app::GraphQueryApp::new(window, cx))
-        })
-        .expect("failed to open window");
+        });
+        cx.spawn(async move |_| window.await.expect("failed to open window"))
+            .detach();
         cx.activate(true);
     });
 }
