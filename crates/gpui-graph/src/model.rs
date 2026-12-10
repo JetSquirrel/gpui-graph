@@ -20,6 +20,12 @@ pub struct Node {
     pub color: Option<Hsla>,
     /// Overrides [`NodeSizing`](crate::NodeSizing) with a fixed radius, in world units.
     pub size: Option<f32>,
+    /// Starting position in world units. The node joins the simulation from
+    /// here instead of a generated (phyllotaxis or anchor-ring) position.
+    pub position: Option<(f32, f32)>,
+    /// Stay at [`position`](Self::position) (or at the generated start
+    /// position when none is given) instead of integrating forces.
+    pub pinned: bool,
 }
 
 impl Node {
@@ -36,6 +42,8 @@ impl Node {
             group: None,
             color: None,
             size: None,
+            position: None,
+            pinned: false,
         }
     }
 
@@ -60,6 +68,18 @@ impl Node {
 
     pub fn size(mut self, radius: f32) -> Self {
         self.size = Some(radius);
+        self
+    }
+
+    /// Start the layout at `(x, y)` in world units.
+    pub fn position(mut self, x: f32, y: f32) -> Self {
+        self.position = Some((x, y));
+        self
+    }
+
+    /// Pin the node at its start position so forces never move it.
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
         self
     }
 }
