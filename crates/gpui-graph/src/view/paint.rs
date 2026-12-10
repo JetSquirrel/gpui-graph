@@ -11,6 +11,7 @@ use super::{Item, NetworkGraph};
 use crate::geometry::{
     TriangleBatch, circles_hull, draw_self_loop, segment_may_intersect, smooth_closed,
 };
+use crate::model::Edge;
 use crate::style::{GraphColors, GraphMetrics, LabelMode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,14 +57,16 @@ impl NetworkGraph {
         }
 
         // Edges are batched into one path per state to keep draw calls low;
-        // merged edges get their own path because their width varies.
+        // merged edges and width/colour-styled edges get their own path
+        // because their width or colour varies.
         let stroke = (1.2 * zoom.sqrt()).clamp(0.6, 2.);
+        let state_factors = [1., 1., 1.6, 2.2];
         // Lines and arrowheads share a batch: same color, one path.
-        let mut batches: Vec<TriangleBatch> = [1., 1., 1.6, 2.2]
+        let mut batches: Vec<TriangleBatch> = state_factors
             .iter()
             .map(|w| TriangleBatch::new(stroke * w))
             .collect();
-        let mut bundles: Vec<(TriangleBatch, EdgeState)> = Vec::new();
+        let mut own_batches: Vec<(TriangleBatch, EdgeState, Option<Hsla>)> = Vec::new();
         let mut edge_labels = Vec::new();
 
         for (ei, e) in vis.edges.iter().enumerate() {
@@ -97,16 +100,32 @@ impl NetworkGraph {
             } else {
                 1.
             };
-            let mut own = (count > 1).then(|| {
-                let w = stroke
-                    * width_scale
-                    * if state == EdgeState::Normal || state == EdgeState::Dimmed {
-                        1.
-                    } else {
-                        1.4
-                    };
-                TriangleBatch::new(w.min(10.))
-            });
+            // The first underlying edge carries a merged edge's style:
+            // its explicit width replaces count-widening, and its colour
+            // (when set) replaces the state colour below.
+            let first = &self.edges[e.edges[0]].data;
+            let emphasis = if state == EdgeState::Normal || state == EdgeState::Dimmed {
+                1.
+            } else {
+                1.4
+            };
+            let mut own = if count > 1 {
+                Some(TriangleBatch::new(stroke_width_for(
+                    first,
+                    (stroke * width_scale * emphasis).min(10.),
+                    zoom,
+                )))
+            } else if first.width.is_some() || first.color.is_some() {
+                // `stroke_width_for` falls back to the state width for a
+                // colour-only edge, so styled singles keep state sizing.
+                Some(TriangleBatch::new(stroke_width_for(
+                    first,
+                    stroke * state_factors[state as usize],
+                    zoom,
+                )))
+            } else {
+                None
+            };
             let batch = match &mut own {
                 Some(b) => b,
                 None => &mut batches[state as usize],
@@ -131,7 +150,7 @@ impl NetworkGraph {
                 }
             }
             if let Some(b) = own {
-                bundles.push((b, state));
+                own_batches.push((b, state, first.color));
             }
 
             let emphasized = matches!(state, EdgeState::Active | EdgeState::Selected);
@@ -170,8 +189,13 @@ impl NetworkGraph {
             EdgeState::Selected,
         ] {
             let color = edge_colors[state as usize];
-            for (b, _) in bundles.iter_mut().filter(|b| b.1 == state) {
-                paint(std::mem::replace(b, TriangleBatch::new(0.)), color, window);
+            for (b, _, custom) in own_batches.iter_mut().filter(|b| b.1 == state) {
+                let stroke_colour = (*custom).unwrap_or(color);
+                paint(
+                    std::mem::replace(b, TriangleBatch::new(0.)),
+                    stroke_colour,
+                    window,
+                );
             }
             let b = std::mem::replace(&mut batches[state as usize], TriangleBatch::new(0.));
             paint(b, color, window);
@@ -606,6 +630,12 @@ impl NetworkGraph {
     }
 }
 
+/// Stroke width for one edge: an explicit `width` scales with
+/// `zoom.sqrt()`; otherwise the caller's state width stands.
+pub(crate) fn stroke_width_for(edge: &Edge, state_width: f32, zoom: f32) -> f32 {
+    edge.width.map(|w| w * zoom.sqrt()).unwrap_or(state_width)
+}
+
 /// "1 member", "3 members".
 fn counted(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -794,5 +824,19 @@ mod label_grid_tests {
         // Across a grid cell boundary.
         assert!(grid.insert(rect(200., 90.), false));
         assert!(!grid.insert(rect(220., 100.), false));
+    }
+}
+
+#[cfg(test)]
+mod edge_width_tests {
+    use super::stroke_width_for;
+    use crate::model::Edge;
+
+    #[test]
+    fn explicit_width_scales_with_zoom_and_default_is_state_width() {
+        let e = Edge::new("a", "b", "").width(2.0);
+        assert_eq!(stroke_width_for(&e, 1.2, 4.0), 4.0);
+        let plain = Edge::new("a", "b", "");
+        assert_eq!(stroke_width_for(&plain, 1.2, 4.0), 1.2);
     }
 }

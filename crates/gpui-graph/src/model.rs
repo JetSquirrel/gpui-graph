@@ -73,6 +73,11 @@ pub struct Edge {
     /// Relationship type (e.g. `ACTED_IN`), drawn at the midpoint.
     pub label: SharedString,
     pub properties: Vec<(SharedString, SharedString)>,
+    /// Overrides the state stroke width with a fixed width in graph
+    /// units; painted scaled by `zoom.sqrt()`.
+    pub width: Option<f32>,
+    /// Overrides the state stroke colour.
+    pub color: Option<Hsla>,
 }
 
 impl Edge {
@@ -86,6 +91,8 @@ impl Edge {
             target: target.into(),
             label: label.into(),
             properties: Vec::new(),
+            width: None,
+            color: None,
         }
     }
 
@@ -95,6 +102,18 @@ impl Edge {
         value: impl Into<SharedString>,
     ) -> Self {
         self.properties.push((key.into(), value.into()));
+        self
+    }
+
+    /// Override the state stroke width with a fixed width in graph units.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Override the state stroke colour.
+    pub fn color(mut self, color: impl Into<Hsla>) -> Self {
+        self.color = Some(color.into());
         self
     }
 }
