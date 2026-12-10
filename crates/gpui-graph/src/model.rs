@@ -20,6 +20,18 @@ pub struct Node {
     pub color: Option<Hsla>,
     /// Overrides [`NodeSizing`](crate::NodeSizing) with a fixed radius, in world units.
     pub size: Option<f32>,
+    /// Paint with a transparent fill; the border takes the node colour.
+    pub hollow: bool,
+    /// Paint the border as circumferential dash segments.
+    pub border_dashed: bool,
+    /// Paint a second concentric border outside the node (bridge emphasis).
+    pub ring: bool,
+    /// Paint the forward tick on the node's ring at angle -90 degrees.
+    pub tick: bool,
+    /// Paint a filled dot in the node centre (shortlist marker).
+    pub centre_dot: bool,
+    /// Paint a small bookmark triangle at the upper-right rim.
+    pub corner_mark: bool,
 }
 
 impl Node {
@@ -36,6 +48,12 @@ impl Node {
             group: None,
             color: None,
             size: None,
+            hollow: false,
+            border_dashed: false,
+            ring: false,
+            tick: false,
+            centre_dot: false,
+            corner_mark: false,
         }
     }
 
@@ -60,6 +78,42 @@ impl Node {
 
     pub fn size(mut self, radius: f32) -> Self {
         self.size = Some(radius);
+        self
+    }
+
+    /// Paint with a transparent fill, the border in the node colour.
+    pub fn hollow(mut self, hollow: bool) -> Self {
+        self.hollow = hollow;
+        self
+    }
+
+    /// Paint the border as circumferential dash segments.
+    pub fn border_dashed(mut self, dashed: bool) -> Self {
+        self.border_dashed = dashed;
+        self
+    }
+
+    /// Paint a second concentric border outside the node.
+    pub fn ring(mut self, ring: bool) -> Self {
+        self.ring = ring;
+        self
+    }
+
+    /// Paint the forward tick on the node's ring at angle -90 degrees.
+    pub fn tick(mut self, tick: bool) -> Self {
+        self.tick = tick;
+        self
+    }
+
+    /// Paint a filled dot in the node centre.
+    pub fn centre_dot(mut self, dot: bool) -> Self {
+        self.centre_dot = dot;
+        self
+    }
+
+    /// Paint a bookmark triangle at the node's upper-right rim.
+    pub fn corner_mark(mut self, mark: bool) -> Self {
+        self.corner_mark = mark;
         self
     }
 }

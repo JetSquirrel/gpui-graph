@@ -357,6 +357,24 @@ fn duplicate_edges_in_one_batch_are_loaded_once(cx: &mut TestAppContext) {
     graph.read_with(cx, |g, _| assert_eq!(g.edge_count(), 3));
 }
 
+#[test]
+fn node_style_builders_default_off() {
+    let n = Node::new("a", "A", "seed");
+    assert!(!n.hollow && !n.border_dashed && !n.ring && !n.tick && !n.centre_dot && !n.corner_mark);
+
+    let n = Node::new("a", "A", "missing")
+        .hollow(true)
+        .border_dashed(true)
+        .ring(true)
+        .tick(true)
+        .centre_dot(true)
+        .corner_mark(true);
+    assert!(n.hollow && n.border_dashed && n.ring && n.tick && n.centre_dot && n.corner_mark);
+
+    let n = n.hollow(false).tick(false);
+    assert!(!n.hollow && !n.tick && n.ring);
+}
+
 #[gpui::test]
 fn colors_survive_removing_another_group_or_category(cx: &mut TestAppContext) {
     let graph = cx.new(|cx| NetworkGraph::new(cx).with_data(communities()));
