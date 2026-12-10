@@ -11,6 +11,7 @@ use super::{Item, NetworkGraph};
 use crate::geometry::{
     TriangleBatch, circles_hull, draw_self_loop, segment_may_intersect, smooth_closed,
 };
+use crate::model::Node;
 use crate::style::{GraphColors, GraphMetrics, LabelMode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -203,6 +204,17 @@ impl NetworkGraph {
                 let is_hovered = self.hovered == Some(Item::Vertex(v));
                 let is_group = matches!(vis.vertices[v], Vertex::Group(_));
                 let rr = r + if is_hovered { 2. } else { 0. };
+                // Node paint styles (Patch B); groups carry none.
+                let style_node = match vis.vertices[v] {
+                    Vertex::Node(i) => Some(&self.nodes[i]),
+                    Vertex::Group(_) => None,
+                };
+                let hollow = style_node.is_some_and(|n| n.hollow);
+                let dashed = style_node.is_some_and(|n| n.border_dashed);
+                let bridge_ring = style_node.is_some_and(|n| n.ring);
+                let tick = style_node.is_some_and(|n| n.tick);
+                let centre_dot = style_node.is_some_and(|n| n.centre_dot);
+                let corner_mark = style_node.is_some_and(|n| n.corner_mark);
 
                 if is_selected || is_hovered {
                     let halo = rr + 6.;
@@ -227,27 +239,81 @@ impl NetworkGraph {
                         BorderStyle::Solid,
                     ));
                 }
-                let ring = if is_selected {
+                let border_width = if is_selected {
                     (r * 0.18).clamp(2., 4.)
                 } else {
                     (r * 0.12).clamp(1., 2.)
                 };
+                // Hollow and dashed borders carry the node colour at full
+                // strength, so a translucent fill still outlines visibly.
+                // Selection still wins the solid border outright.
+                let carried = base.alpha(1.0).opacity(if faded { 0.4 } else { 1.0 });
                 let border = if is_selected {
                     colors.selection
+                } else if hollow && !dashed {
+                    carried
+                } else if dashed {
+                    // Painted as dash segments below, over a borderless fill.
+                    gpui::transparent_black()
                 } else if faded {
                     colors.background.opacity(0.4)
                 } else {
                     colors.background
                 };
-                let fill = if faded { base.opacity(0.4) } else { base };
+                let fill = match style_node {
+                    Some(node) => fill_for(node, base),
+                    None => base,
+                };
+                let fill = if faded { fill.opacity(0.4) } else { fill };
                 window.paint_quad(quad(
                     circle(c, rr),
                     px(rr),
                     fill,
-                    px(ring),
+                    px(border_width),
                     border,
                     BorderStyle::Solid,
                 ));
+                if dashed && !is_selected {
+                    // Circumferential dashes centred on the border band,
+                    // inside the rim; the count comes from `dash_segments`
+                    // and the lengths renormalize so the loop closes.
+                    let band = (rr - border_width / 2.).max(1.);
+                    let segments = dash_segments(band, zoom).max(1);
+                    let pitch = std::f32::consts::TAU * band / segments as f32;
+                    let mut path = PathBuilder::stroke(px(border_width))
+                        .dash_array(&[px(pitch * 2. / 3.), px(pitch / 3.)]);
+                    let steps = ((band / 4.).ceil() as usize).clamp(24, 96);
+                    for k in 0..=steps {
+                        let a = k as f32 / steps as f32 * std::f32::consts::TAU;
+                        let pt = point(
+                            px(c.x.as_f32() + band * a.cos()),
+                            px(c.y.as_f32() + band * a.sin()),
+                        );
+                        if k == 0 {
+                            path.move_to(pt);
+                        } else {
+                            path.line_to(pt);
+                        }
+                    }
+                    path.close();
+                    if let Ok(dashes) = path.build() {
+                        window.paint_path(dashes, carried);
+                    }
+                }
+                if bridge_ring {
+                    // Second concentric border, in the foreground ink so it
+                    // reads over any fill; selection keeps its own rings.
+                    let outer = rr + 2.5 * zoom;
+                    let ring_colour = colors.foreground.opacity(if faded { 0.35 } else { 0.85 });
+                    window.paint_quad(quad(
+                        circle(c, outer),
+                        px(outer),
+                        gpui::transparent_black(),
+                        px(border_width),
+                        ring_colour,
+                        BorderStyle::Solid,
+                    ));
+                }
                 if show_focus && is_selected {
                     // Keyboard focus gets its own ring outside the selection ring.
                     let f = rr + if is_group { 7. } else { 4. };
@@ -270,7 +336,7 @@ impl NetworkGraph {
                         let origin = point(c.x - line.width / 2., c.y - font * 0.6);
                         group_counts.push((line, origin, font * 1.2));
                     }
-                    Vertex::Node(_) if b.fixed.is_some() && rr > 6. => {
+                    Vertex::Node(_) if b.fixed.is_some() && rr > 6. && !centre_dot => {
                         // Small pin marker for nodes that will not move with the layout.
                         let pin = (rr * 0.22).clamp(2., 4.);
                         window.paint_quad(
@@ -279,6 +345,72 @@ impl NetworkGraph {
                         );
                     }
                     _ => {}
+                }
+
+                if centre_dot {
+                    let dot = (1.5 * zoom).max(r * 0.22);
+                    let dot_colour = colors.on_fill(base).opacity(if faded { 0.6 } else { 1. });
+                    window.paint_quad(gpui::fill(circle(c, dot), dot_colour).corner_radii(px(dot)));
+                }
+                if (tick || corner_mark) && rr > 4. {
+                    // Shape markers in the foreground ink: the glyph carries
+                    // the meaning, whatever the fill underneath.
+                    let marker_colour = colors.foreground.opacity(if faded { 0.5 } else { 1.0 });
+                    if tick {
+                        // Outward triangle at the top of the ring (-90 deg):
+                        // on the bridge ring when there is one, else the rim.
+                        let on_ring = if bridge_ring { rr + 2.5 * zoom } else { rr };
+                        let half_w = (2.2 * zoom).max(rr * 0.20);
+                        let height = (3.0 * zoom).max(rr * 0.30);
+                        let cy = c.y.as_f32();
+                        let mut tri = PathBuilder::fill();
+                        tri.move_to(point(c.x, px(cy - on_ring - height * 0.5)));
+                        tri.line_to(point(
+                            px(c.x.as_f32() - half_w),
+                            px(cy - on_ring + height * 0.5),
+                        ));
+                        tri.line_to(point(
+                            px(c.x.as_f32() + half_w),
+                            px(cy - on_ring + height * 0.5),
+                        ));
+                        tri.close();
+                        if let Ok(mark) = tri.build() {
+                            window.paint_path(mark, marker_colour);
+                        }
+                    }
+                    if corner_mark {
+                        // Bookmark triangle on the upper-right rim (-45 deg),
+                        // apex pointing outward along the radius.
+                        let radial = (
+                            std::f32::consts::FRAC_PI_4.cos(),
+                            -std::f32::consts::FRAC_PI_4.sin(),
+                        );
+                        let tangent = (-radial.1, radial.0);
+                        let half_w = (2.0 * zoom).max(rr * 0.18);
+                        let height = (3.0 * zoom).max(rr * 0.26);
+                        let rim = (c.x.as_f32() + rr * radial.0, c.y.as_f32() + rr * radial.1);
+                        let base_c = (
+                            rim.0 - radial.0 * height * 0.4,
+                            rim.1 - radial.1 * height * 0.4,
+                        );
+                        let mut tri = PathBuilder::fill();
+                        tri.move_to(point(
+                            px(rim.0 + radial.0 * height * 0.6),
+                            px(rim.1 + radial.1 * height * 0.6),
+                        ));
+                        tri.line_to(point(
+                            px(base_c.0 - tangent.0 * half_w),
+                            px(base_c.1 - tangent.1 * half_w),
+                        ));
+                        tri.line_to(point(
+                            px(base_c.0 + tangent.0 * half_w),
+                            px(base_c.1 + tangent.1 * half_w),
+                        ));
+                        tri.close();
+                        if let Ok(mark) = tri.build() {
+                            window.paint_path(mark, marker_colour);
+                        }
+                    }
                 }
 
                 let show_label = match self.label_mode {
@@ -606,6 +738,30 @@ impl NetworkGraph {
     }
 }
 
+/// Fill colour for a node: hollow nodes paint no fill at all (alpha 0,
+/// the border carries the colour); solid nodes keep `base` untouched.
+pub(crate) fn fill_for(node: &Node, base: Hsla) -> Hsla {
+    if node.hollow { base.opacity(0.0) } else { base }
+}
+
+/// Number of dash segments around a border of screen radius `r` at
+/// `zoom`: the dash length is `max(2*zoom, r*0.35)` with a gap of half
+/// a dash, so radii above the zoom floor share a count (the dash grows
+/// with the node) while the floor thins dashes out on small nodes.
+pub(crate) fn dash_segments(r: f32, zoom: f32) -> usize {
+    if !r.is_finite() || r <= 0. {
+        return 1;
+    }
+    let zoom = if zoom.is_finite() && zoom > 0. {
+        zoom
+    } else {
+        0.
+    };
+    let dash = (2. * zoom).max(r * 0.35);
+    let pitch = dash * 1.5;
+    ((std::f32::consts::TAU * r / pitch) as usize).max(1)
+}
+
 /// "1 member", "3 members".
 fn counted(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -794,5 +950,37 @@ mod label_grid_tests {
         // Across a grid cell boundary.
         assert!(grid.insert(rect(200., 90.), false));
         assert!(!grid.insert(rect(220., 100.), false));
+    }
+}
+
+#[cfg(test)]
+mod node_style_tests {
+    use gpui::hsla;
+
+    use super::{dash_segments, fill_for};
+    use crate::model::Node;
+
+    #[test]
+    fn hollow_fill_is_transparent_and_solid_fill_keeps_alpha() {
+        let n = Node::new("a", "A", "missing").hollow(true);
+        assert_eq!(fill_for(&n, hsla(0.5, 0.5, 0.5, 1.0)).a, 0.0);
+
+        let solid = Node::new("b", "B", "seed");
+        let fill = fill_for(&solid, hsla(0.5, 0.5, 0.5, 0.8));
+        assert_eq!(fill.a, 0.8);
+        assert_eq!((fill.h, fill.s, fill.l), (0.5, 0.5, 0.5));
+    }
+
+    #[test]
+    fn dash_count_follows_the_settled_dash_length() {
+        // Dash length = max(2*zoom, r*0.35), gap = half a dash, so radii
+        // above the zoom floor share a count, while the zoom floor
+        // thins the dashes out on small nodes.
+        assert_eq!(dash_segments(20.0, 1.0), 11);
+        assert_eq!(dash_segments(8.0, 1.0), 11);
+        assert_eq!(dash_segments(3.0, 1.0), 6);
+        assert!(dash_segments(8.0, 1.0) > dash_segments(3.0, 1.0));
+        assert_eq!(dash_segments(3.0, 2.0), 3);
+        assert_eq!(dash_segments(0.0, 1.0), 1);
     }
 }
