@@ -343,6 +343,105 @@ fn settle(graph: &gpui::Entity<NetworkGraph>, cx: &mut gpui::VisualTestContext) 
 }
 
 #[gpui::test]
+fn pinned_nodes_stay_put_on_load_and_merge(cx: &mut TestAppContext) {
+    cx.update(gpui_base::init);
+    let data = GraphData::new(
+        vec![
+            Node::new("a", "A", "X").position(10., 20.).pinned(true),
+            Node::new("b", "B", "X"),
+        ],
+        vec![Edge::new("a", "b", "R")],
+    );
+    let (graph, cx) = cx.add_window_view(|_, cx| NetworkGraph::new(cx).with_data(data));
+    settle(&graph, cx);
+    graph.read_with(cx, |g, _| {
+        assert_eq!(g.node_position("a"), Some((10.0, 20.0)));
+    });
+
+    graph.update(cx, |g, cx| {
+        g.merge(
+            GraphData::new(
+                vec![Node::new("c", "C", "X")],
+                vec![Edge::new("a", "c", "R")],
+            ),
+            Some("a"),
+            cx,
+        );
+    });
+    settle(&graph, cx);
+    graph.read_with(cx, |g, _| {
+        assert_eq!(g.node_position("a"), Some((10.0, 20.0)));
+        let positions: Vec<_> = g
+            .positions()
+            .into_iter()
+            .map(|(id, x, y)| (id.to_string(), x, y))
+            .collect();
+        assert_eq!(positions.len(), 3);
+        assert_eq!(positions[0], ("a".to_string(), 10.0, 20.0));
+        assert_eq!(positions[1].0, "b");
+        assert_eq!(positions[2].0, "c");
+    });
+}
+
+#[gpui::test]
+fn dragging_a_node_emits_node_dragged_once_on_mouse_up(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+
+    cx.update(gpui_base::init);
+    let data = GraphData::new(vec![Node::new("a", "A", "X")], vec![]);
+    let (graph, cx) = cx.add_window_view(|_, cx| NetworkGraph::new(cx).with_data(data));
+    settle(&graph, cx);
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&graph, move |_, e: &NetworkGraphEvent, _| {
+            sink.borrow_mut().push(e.clone())
+        })
+        .detach();
+    });
+
+    // A lone node is fitted to the center of the view.
+    let center = cx.update(|window, _| {
+        let s = window.viewport_size();
+        point(s.width / 2., s.height / 2.)
+    });
+
+    // A click that never moves is a selection, not a drag.
+    cx.simulate_mouse_down(center, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(center, MouseButton::Left, Modifiers::default());
+    assert!(
+        !events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, NetworkGraphEvent::NodeDragged(_))),
+        "a stationary click must not emit NodeDragged"
+    );
+
+    // A real drag emits exactly once, on mouse-up.
+    cx.simulate_mouse_down(center, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        center + point(px(60.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    cx.simulate_mouse_up(
+        center + point(px(60.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    let dragged: Vec<_> = events
+        .borrow()
+        .iter()
+        .filter_map(|e| match e {
+            NetworkGraphEvent::NodeDragged(id) => Some(id.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dragged, ["a"]);
+}
+
+#[gpui::test]
 fn duplicate_edges_in_one_batch_are_loaded_once(cx: &mut TestAppContext) {
     let data = GraphData::new(
         vec![Node::new("a", "A", "X"), Node::new("b", "B", "X")],

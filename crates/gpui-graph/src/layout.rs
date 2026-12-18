@@ -134,10 +134,17 @@ impl Simulation {
     }
 
     /// Place bodies without a position on a phyllotaxis spiral, like d3 does.
+    /// A body already carrying a fixed (pinned) position keeps it: it starts
+    /// exactly there and never integrates.
     pub fn initialize_positions(bodies: &mut [Body], start: usize) {
         const INITIAL_RADIUS: f32 = 10.;
         let angle = std::f32::consts::PI * (3. - 5f32.sqrt());
         for (i, body) in bodies.iter_mut().enumerate().skip(start) {
+            if let Some(fixed) = body.fixed {
+                body.pos = fixed;
+                body.vel = Vec2::default();
+                continue;
+            }
             let r = INITIAL_RADIUS * (0.5 + i as f32).sqrt();
             let a = i as f32 * angle;
             body.pos = Vec2::new(r * a.cos(), r * a.sin());
@@ -550,6 +557,25 @@ mod tests {
             let err = (approx.0 - fx).hypot(approx.1 - fy) / scale;
             assert!(err < 0.02, "relative error {err}");
         }
+    }
+
+    #[test]
+    fn initialize_positions_keeps_fixed_bodies_put() {
+        let mut b = vec![
+            Body {
+                pos: Vec2::new(1., 2.),
+                fixed: Some(Vec2::new(10., 20.)),
+                radius: 5.,
+                ..Default::default()
+            },
+            Body {
+                radius: 5.,
+                ..Default::default()
+            },
+        ];
+        Simulation::initialize_positions(&mut b, 0);
+        assert_eq!(b[0].pos, Vec2::new(10., 20.));
+        assert_ne!(b[1].pos, Vec2::default());
     }
 
     #[test]
