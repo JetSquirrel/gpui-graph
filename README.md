@@ -112,11 +112,11 @@ for type and method details.
 | Builders | `with_data`, `with_force_config`, `with_label_mode`, `with_color_by`, `with_palette`, `with_node_sizing`, `with_colors`, `with_tooltip`; boolean builders: `arrows`, `edge_labels`, `group_hulls`, `sticky_drag`, `tooltips` |
 | Data | `set_data` (replace data and reset the viewport), `merge(data, anchor)` (incremental update), `remove_nodes`, `clear`, `data`, `node_count`, `edge_count` |
 | Viewport | `fit_view`, `zoom_by`, `relayout`, `select_node(id, center)` |
-| Pinning | `set_pinned`, `is_pinned`, `unpin_all` |
+| Pinning and saved layouts | `set_pinned`, `is_pinned`, `unpin_all`; `Node::position(x, y)` and `Node::pinned(true)` seed a saved layout; `node_position(id)` and `positions()` read it back |
 | Inspection | `node`, `degree`, `neighbors_of`, `edges_of`, `categories`, `color_of(node, cx)`, `resolved_colors`, `selection`, `zoom`, `is_simulating`, `label_mode`, `color_by`, `has_arrows`, `has_edge_labels`, `has_group_hulls`, `has_tooltips`, `is_sticky_drag` |
 | Runtime settings | `set_label_mode`, `set_color_by`, `set_arrows`, `set_edge_labels`, `set_group_hulls`, `set_sticky_drag`, `set_tooltips`, `set_force_config`, `set_colors` |
 | Communities | `groups`, `group`, `group_members`, `collapse_group`, `expand_group`, `toggle_group`, `collapse_all_groups`, `expand_all_groups`, `set_group_label` |
-| Events (`NetworkGraphEvent`) | `SelectionChanged(Selection)`, `NodeActivated(Node)`, `GroupToggled { group, collapsed }`, `ContextMenu { target, position }` |
+| Events (`NetworkGraphEvent`) | `SelectionChanged(Selection)`, `NodeActivated(Node)`, `NodeDragged(id)`, `GroupToggled { group, collapsed }`, `ContextMenu { target, position }` |
 | Actions (`gpui_graph::actions`) | `ZoomIn`, `ZoomOut`, `FitView`, `ClearSelection`, `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `Activate`, `OpenContextMenu` |
 
 Value builders use `with_<field>`, boolean builders use the field name, boolean

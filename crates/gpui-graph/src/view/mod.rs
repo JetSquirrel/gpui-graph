@@ -1120,6 +1120,7 @@ impl NetworkGraph {
     }
 
     /// Restart the layout from scratch (d3 `simulation.alpha(1).restart()`).
+    /// Releases every pin, including nodes loaded with `Node::pinned`.
     pub fn relayout(&mut self, cx: &mut Context<Self>) {
         self.cancel_drag();
         for b in &mut self.vis.bodies {

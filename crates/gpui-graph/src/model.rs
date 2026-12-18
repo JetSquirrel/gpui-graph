@@ -23,8 +23,11 @@ pub struct Node {
     /// Starting position in world units. The node joins the simulation from
     /// here instead of a generated (phyllotaxis or anchor-ring) position.
     pub position: Option<(f32, f32)>,
-    /// Stay at [`position`](Self::position) (or at the generated start
-    /// position when none is given) instead of integrating forces.
+    /// Start pinned at [`position`](Self::position) (or at the generated
+    /// start position when none is given) instead of integrating forces.
+    /// This is the same pin as `NetworkGraph::set_pinned`: a dragged node
+    /// stays where it is dropped, and `set_pinned(id, false)`, `unpin_all`
+    /// and `relayout` release it.
     pub pinned: bool,
 }
 
@@ -77,7 +80,7 @@ impl Node {
         self
     }
 
-    /// Pin the node at its start position so forces never move it.
+    /// Start the node pinned at its start position; see [`pinned`](Self::pinned).
     pub fn pinned(mut self, pinned: bool) -> Self {
         self.pinned = pinned;
         self
