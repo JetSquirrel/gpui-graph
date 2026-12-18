@@ -342,6 +342,18 @@ fn settle(graph: &gpui::Entity<NetworkGraph>, cx: &mut gpui::VisualTestContext) 
     panic!("the layout never settled");
 }
 
+#[test]
+fn edge_width_and_color_builders_default_none() {
+    let plain = Edge::new("a", "b", "R");
+    assert_eq!(plain.width, None);
+    assert_eq!(plain.color, None);
+
+    let colour = gpui::hsla(0.5, 0.5, 0.5, 1.0);
+    let styled = Edge::new("a", "b", "R").width(1.7).color(colour);
+    assert_eq!(styled.width, Some(1.7));
+    assert_eq!(styled.color, Some(colour));
+}
+
 #[gpui::test]
 fn pinned_nodes_stay_put_on_load_and_merge(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
