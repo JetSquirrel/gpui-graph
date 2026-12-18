@@ -11,6 +11,7 @@ use super::{Item, NetworkGraph};
 use crate::geometry::{
     TriangleBatch, circles_hull, draw_self_loop, segment_may_intersect, smooth_closed,
 };
+use crate::layout::Vec2;
 use crate::style::{GraphColors, GraphMetrics, LabelMode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -302,7 +303,6 @@ impl NetworkGraph {
                         radius: rr,
                         text,
                         faded,
-                        emphasized: is_selected || is_hovered || is_group,
                         // A faded group label must not crowd out the focused nodes' labels.
                         forced: is_selected || is_hovered || (is_group && !faded),
                     });
@@ -328,52 +328,40 @@ impl NetworkGraph {
         let mut shown = HashSet::with_capacity(labels.len());
         for label in labels {
             let text = truncate(&label.text, 24);
+            // Label centre above the node's rim (Patch D); the shaped text
+            // is centred on it, so the estimate below centres there too.
+            let anchor = label_anchor(
+                Vec2::new(label.center.x.as_f32(), label.center.y.as_f32()),
+                label.radius,
+                zoom,
+            );
+            let anchor = point(px(anchor.x), px(anchor.y));
             // Most labels of a dense graph do not fit: test an estimate first
             // and shape only the ones that may.
             if avoid_overlap && !label.forced {
+                let estimated = estimated_width(&text, font_size);
                 let estimate = Bounds::new(
-                    point(
-                        label.center.x - estimated_width(&text, font_size) / 2.,
-                        label.center.y + px(label.radius) + metrics.space_xs,
-                    ),
-                    size(estimated_width(&text, font_size), line_height),
+                    point(anchor.x - estimated / 2., anchor.y - line_height / 2.),
+                    size(estimated, line_height),
                 );
                 if !placed.fits(estimate) {
                     continue;
                 }
             }
+            // No chip in any mode (Patch D): labels read in the foreground
+            // ink over whatever is beneath, faded ones at lower opacity.
             let color = if label.faded {
-                colors.muted.opacity(0.6)
-            } else if label.emphasized {
-                colors.foreground
+                colors.foreground.opacity(0.6)
             } else {
-                colors.muted
+                colors.foreground
             };
             let line = shape(&text, font_size, color, window);
-            let c = label.center;
-            let origin = point(
-                c.x - line.width / 2.,
-                c.y + px(label.radius) + metrics.space_xs,
-            );
-            let chip = (label.emphasized && !label.faded).then(|| {
-                let pad = metrics.space_xs;
-                Bounds::new(
-                    origin - point(pad, px(0.)),
-                    size(line.width + pad * 2., line_height),
-                )
-            });
-            // Reserve the chip's area too, so no label slides under its edge.
-            let rect = chip.unwrap_or(Bounds::new(origin, size(line.width, line_height)));
+            let origin = point(anchor.x - line.width / 2., anchor.y - line_height / 2.);
+            let rect = Bounds::new(origin, size(line.width, line_height));
             if !placed.insert(rect, label.forced || !avoid_overlap) {
                 continue;
             }
             shown.insert(label.vertex);
-            if let Some(chip) = chip {
-                window.paint_quad(
-                    gpui::fill(chip, colors.background.opacity(0.9))
-                        .corner_radii(metrics.radius_sm),
-                );
-            }
             let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
         }
         self.shown_labels.replace(shown);
@@ -606,6 +594,13 @@ impl NetworkGraph {
     }
 }
 
+/// Label centre for a node at screen `center` with screen `radius`:
+/// on the node's vertical axis, above its rim. The gap above the rim
+/// is 2.0 at zoom 1, scaled by `zoom.sqrt()` like the label font.
+pub(crate) fn label_anchor(center: Vec2, radius: f32, zoom: f32) -> Vec2 {
+    Vec2::new(center.x, center.y - radius - 2.0 * zoom.sqrt())
+}
+
 /// "1 member", "3 members".
 fn counted(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -657,8 +652,6 @@ struct LabelCandidate {
     radius: f32,
     text: SharedString,
     faded: bool,
-    /// Drawn on a chip in the foreground color.
-    emphasized: bool,
     /// Drawn even if it overlaps another label.
     forced: bool,
 }
@@ -757,7 +750,6 @@ mod label_grid_tests {
             radius,
             text: "".into(),
             faded,
-            emphasized: forced,
             forced,
         }
     }
@@ -794,5 +786,20 @@ mod label_grid_tests {
         // Across a grid cell boundary.
         assert!(grid.insert(rect(200., 90.), false));
         assert!(!grid.insert(rect(220., 100.), false));
+    }
+}
+
+#[cfg(test)]
+mod label_anchor_tests {
+    use super::label_anchor;
+    use crate::layout::Vec2;
+
+    #[test]
+    fn label_anchor_sits_above_the_node() {
+        let a = label_anchor(Vec2::new(100.0, 100.0), 10.0, 1.0);
+        assert!(a.y < 100.0 - 10.0); // strictly above the rim
+        assert_eq!(a.x, 100.0);
+        let a2 = label_anchor(Vec2::new(100.0, 100.0), 10.0, 4.0);
+        assert!(a2.y < a.y); // gap grows with zoom
     }
 }
